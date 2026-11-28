@@ -1,0 +1,26 @@
+[server]
+maxUploadSize = 15
+showEmailPrompt = false
+
+[browser]
+# No internet is available while using the camera.
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[logger]
+# Also stops the "install Streamlit skills" popup covering the page.
+# The app is at http://localhost:8501
+hideWelcomeMessage = true
+
+# Colours of the whole app. Card colours are in byteora/ui.py
+[theme]
+base = "dark"
+primaryColor = "#a6f27c"
+backgroundColor = "#0b0d0c"
+secondaryBackgroundColor = "#161a18"
+textColor = "#f1f5f2"
+borderColor = "#262c29"
+baseRadius = "large"
+buttonRadius = "full"

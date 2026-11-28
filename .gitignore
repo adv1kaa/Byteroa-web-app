@@ -1,0 +1,15 @@
+# Installed packages and caches
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Bundled Tesseract: large, so it is shared in the zip instead of git
+/tesseract/
+
+# Your uploaded photos and test captures
+debug/
+camera_test.jpg
+
+# Copies and local editor settings
+*.zip
+.claude/
