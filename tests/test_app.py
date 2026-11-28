@@ -22,10 +22,13 @@ def test_hosted_version(monkeypatch):
     monkeypatch.setenv("BYTEORA_HOSTED", "1")
     app = AppTest.from_file(APP, default_timeout=60).run()
     assert not app.exception
-    labels = [button.label for button in app.button]
-    assert not any("Scan label" in label for label in labels)
-    assert any("Take a photo" in toggle.label for toggle in app.toggle)
+    assert "Scan label" in app.button[0].label
     assert any("Take or upload" in info.value for info in app.info)
+    assert not app.get("camera_input")  # closed until the button is pressed
+    app.button[0].click().run()
+    assert not app.exception and app.get("camera_input")
+    app.button[0].click().run()
+    assert not app.get("camera_input")
 
 
 def run_scan(monkeypatch, fetch, text=LABEL):

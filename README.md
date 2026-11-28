@@ -117,7 +117,8 @@ The online version differs from the laptop version:
 
 | Feature | Laptop | Online |
 |---|---|---|
-| Get a photo | ESP32-CAM or upload | Visitor's device camera or upload |
+| **Scan label** button | Uses the ESP32-CAM | Opens the visitor's device camera |
+| Upload a photo | Yes | Yes |
 | Read aloud | Windows voice | Visitor's browser voice |
 | Latest photo saved for troubleshooting | Yes | No |
 

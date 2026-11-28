@@ -43,6 +43,13 @@ def start_scan():
     state.scanning = True
 
 
+def toggle_camera():
+    """Online version: the Scan button opens or closes this device's camera."""
+    state.camera_open = not state.get("camera_open", False)
+    if state.camera_open:
+        clear_results()
+
+
 def reanalyse():
     state.analysed_text = state.label_text
 
@@ -116,8 +123,12 @@ with st.container(border=True):
     scan_column, upload_column = st.columns(2, vertical_alignment="center", gap="large")
     with scan_column:
         if HOSTED:
-            if st.toggle("📷 Take a photo with this device", key="use_camera"):
+            st.button("📷 Scan label", type="primary", on_click=toggle_camera, width="stretch")
+            if state.get("camera_open"):
                 snapshot = st.camera_input("Hold the label flat, close and well lit")
+                st.caption("Press Scan label again to close the camera.")
+            else:
+                st.caption("Takes a photo with this device's camera.")
         else:
             st.button("📷 Scan label", type="primary", on_click=start_scan,
                       disabled=state.scanning, width="stretch")
@@ -151,6 +162,9 @@ for source, picture in (("upload", upload), ("snapshot", snapshot)):
     except capture.CaptureError as error:
         clear_results()
         state.capture_error = str(error)
+    if source == "snapshot":
+        state.camera_open = False  # close the camera and show the results
+        st.rerun()
 
 if state.capture_error:
     st.error(state.capture_error)
