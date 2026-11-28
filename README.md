@@ -1,4 +1,4 @@
-# Byteora: Smart Food Label Reader (prototype)
+# Byteora: Smart Food Label Reader (prototype).
 
 Scan the back of a food packet with the ESP32-CAM (or upload a photo). Byteora
 reads the text on this laptop, picks out ingredients, allergen words, sugar,
