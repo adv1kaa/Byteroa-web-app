@@ -51,8 +51,9 @@ def browser_speech(text):
     """Read aloud and Stop buttons that use the visitor's browser voice."""
     # json.dumps makes a safe script string; "<" is encoded so no tag can close it.
     words = json.dumps(text).replace("<", "\\u003c")
-    style = ("background:#161a18;color:#f1f5f2;border:1px solid #262c29;"
-             "border-radius:99px;padding:9px 22px;margin-right:10px;cursor:pointer;font:inherit")
+    style = ("background:transparent;color:#f3f1ea;border:2px dashed #f3f1ea;"
+             "padding:14px 26px;margin-right:10px;cursor:pointer;"
+             "font-family:Consolas,'Courier New',monospace")
     return (
         f'<button type="button" id="by-speak" style="{style}">🔊 Read aloud</button>'
         f'<button type="button" id="by-hush" style="{style}">⏹ Stop</button>'

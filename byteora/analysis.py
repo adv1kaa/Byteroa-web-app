@@ -10,8 +10,9 @@ REMINDER = (
     "Always check the physical label before eating. This tool can miss or "
     "misread words, and it cannot tell you that a food is safe."
 )
-LOW_CONFIDENCE = 65
-CLEAR_CONFIDENCE = 80  # text read this well overrides the blur check
+# Scores from the text reader (RapidOCR). Good photos usually score 97 or more.
+LOW_CONFIDENCE = 92  # below this the text counts as hard to read
+CLEAR_CONFIDENCE = 96  # text read this well overrides the blur check
 
 # Levels per 100 g (food) or 100 ml (drink), based on the UK front-of-pack
 # traffic-light guidance: (low if at or below, high if above), in grams.
@@ -55,7 +56,10 @@ class Report:
 
 
 # ---------------------------------------------------------------- ingredients
-_INGREDIENTS_HEADER = re.compile(r"\bingr[e3]d[i1l]ents?\b\s*[:;.\-]?", re.I)
+# Allows common misreadings, such as "INGREDlENTS" or a missing first letter.
+_INGREDIENTS_HEADER = re.compile(
+    r"(?<![A-Za-z])[il1|!]?ngr[e3c]d[i1l|!]?[e3]?n[tf]s?(?![A-Za-z])\s*[:;.\-]?", re.I
+)
 _SECTION_END = re.compile(
     r"\b(?:nutrition(?:al)?\s+(?:information|facts|values?)|typical values|"
     r"allergy advice|allergen (?:advice|information)|allergens?\s*:|may contain|"
@@ -202,25 +206,32 @@ def find_nutrient(text, name):
     return found[0]
 
 
-def add_table_rows(text, rows):
-    """Add nutrition lines from the row-by-row reading that the main text lacks.
+_E_CODE = re.compile(r"^\s*(?:INS\s*)?E?\s?\d{3,4}[a-z]?(?:\s*-?\s*from\s+\w+)?\s*$", re.I)
 
-    Tables are often read one column at a time, which separates names and
-    amounts. The added lines are shown to the user, who can correct them.
+
+def separate_ingredients(ingredients):
+    """For display: give each ingredient its own entry, including those listed
+    inside brackets. E-numbers stay with the ingredient they describe.
+
+    Misread labels often lose a bracket, so brackets are not required to match.
     """
-    extra = []
-    for name in _LABELS:
-        if find_nutrient(text, name).value != NOT_FOUND or find_nutrient(text, name).note:
-            continue
-        if find_nutrient(rows, name).value == NOT_FOUND:
-            continue
-        pattern = re.compile(rf"^[\s\-–•*|]*{_LABELS[name]}\b.*\d", re.I)
-        extra += [line.strip() for line in rows.splitlines() if pattern.search(line.strip())]
-    if not extra:
-        return text
-    if find_basis(text) == NOT_FOUND and find_basis(rows) != NOT_FOUND:
-        extra.insert(0, find_basis(rows))
-    return "\n".join([text.rstrip(), "", "Nutrition values:", *extra]).lstrip()
+    output = []
+    for item in ingredients:
+        # Cut at commas and brackets, keeping what was used to cut.
+        parts = re.split(r"([,;()\[\]{}])", item)
+        for index in range(0, len(parts), 2):
+            piece = re.sub(r"^\s*(?:and|&)\s+", "", parts[index], flags=re.I)
+            piece = piece.strip(" .!|'\"*:-")
+            if not re.search(r"[A-Za-z0-9]", piece):
+                continue
+            if output and (_E_CODE.match(piece) or re.fullmatch(r"[\d.]+\s*%", piece)):
+                if output[-1].endswith(")"):  # a second code or amount
+                    output[-1] = f"{output[-1][:-1]}, {piece})"
+                else:
+                    output[-1] = f"{output[-1]} ({piece})"
+            else:
+                output.append(piece)
+    return output
 
 
 # Ingredient words that show where sugar, salt or fat come from.

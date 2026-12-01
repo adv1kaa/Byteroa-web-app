@@ -1,5 +1,6 @@
 """Automatic checks. Run: python -m pytest"""
 import io
+import os
 import socket
 import threading
 import time
@@ -9,7 +10,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
-from byteora import analysis, capture, health, image_processing, ocr
+from byteora import analysis, capture, health, image_processing, ocr, reading
 from tools.fake_camera import send_slowly
 from tools.make_sample_label import LABEL, make_label
 
@@ -184,29 +185,18 @@ def test_table_formats():
     assert analysis.find_nutrient("Total Fat 20.19", "Fat").value == "Not found"
 
 
-def test_add_table_rows():
-    columns = "Per 100 g\nSugars\nFat\n25.4 g\n20 g"
-    rows = "Per 100 g\nSugars 25.4 g\nFat 20 g"
-    merged = analysis.add_table_rows(columns, rows)
-    assert analysis.find_nutrient(merged, "Sugar").grams == 25.4
-    assert analysis.find_nutrient(merged, "Fat").grams == 20
-    # Amounts the main text already has are left alone.
-    assert analysis.add_table_rows(rows, "Sugars 99 g") == rows
-
-
 def test_impossible_fat_amounts_are_rejected():
     report = analysis.analyse("Fat 7 g\nSaturates 96 g", [])
     assert report.nutrients["Fat"].grams is None
     assert report.nutrients["Saturated fat"].grams is None
 
 
-@pytest.mark.skipif(not ocr.find_tesseract(), reason="Tesseract is not installed")
 @pytest.mark.parametrize("grid", [False, True])
 def test_reads_nutrition_table(grid):
     """Names and amounts in separate columns, with and without borders."""
     picture = Image.new("RGB", (1200, 500), "white")
     pen = ImageDraw.Draw(picture)
-    font = ImageFont.truetype("arial.ttf", 34)
+    font = ImageFont.truetype("arial.ttf", 34) if os.name == "nt" else ImageFont.load_default(34)
     table = [("Nutrient", "Per 100 g"), ("Energy (kcal)", "450"), ("Total Sugars (g)", "25.4"),
              ("Total Fat (g)", "20.1"), ("Saturated Fat (g)", "9.6"), ("Sodium (mg)", "320")]
     for number, (name, value) in enumerate(table):
@@ -219,10 +209,7 @@ def test_reads_nutrition_table(grid):
         for x in (40, 620, 900):
             pen.line([(x, 45), (x, 465)], fill="black", width=3)
     image = np.array(picture)[:, :, ::-1].copy()
-    main = ocr.extract_text(image_processing.enhance(image), image_processing.to_gray(image),
-                            image_processing.flatten_light(image))
-    rows = ocr.extract_rows(image_processing.table_image(image))
-    report = analysis.analyse(analysis.add_table_rows(main.text, rows), [])
+    report = analysis.analyse(reading.read_label(image)[0], [])
     values = {name: n.value for name, n in report.nutrients.items()}
     assert values == {"Sugar": "25.4 g", "Salt": "Not found", "Sodium": "320 mg",
                       "Fat": "20.1 g", "Saturated fat": "9.6 g"}
@@ -267,6 +254,34 @@ def test_ordinary_text_is_not_an_ingredients_list(text):
     assert analysis.find_ingredients(text) == ([], False)
 
 
+@pytest.mark.parametrize("heading", ["INGREDlENTS", "lNGREDIENTS", "NGREDIENTS:", "Ingredlents"])
+def test_misread_heading(heading):
+    assert analysis.find_ingredients(f"{heading} rice, salt.") == (["rice", "salt"], True)
+
+
+def test_second_try_is_used_only_when_needed(monkeypatch):
+    image = np.full((300, 300, 3), 255, np.uint8)
+    good = ocr.OcrResult("Ingredients: rice, salt.", 99.0, 3)
+    replies = [ocr.OcrResult("zzz", 30.0, 1), good]
+    monkeypatch.setattr(ocr, "read", lambda picture: replies.pop(0) if replies else good)
+    assert reading.read_label(image)[:2] == (good.text, 99.0)
+    calls = []
+    monkeypatch.setattr(ocr, "read", lambda picture: calls.append(1) or good)
+    reading.read_label(image)
+    assert len(calls) == 1  # a good first reading is not repeated
+
+
+def test_each_ingredient_gets_its_own_box():
+    messy = ["Corn meal", "Red chilli flavour [Sug ar, Flavouring substance (Garlic, "
+             "Fennel), Acidity regulator (E330), Wheat flour (wh Permitted food colour "
+             "(E160c), Flavour enhancers (E627, E631-from plant)] and Salt"]
+    assert analysis.separate_ingredients(messy) == [
+        "Corn meal", "Red chilli flavour", "Sug ar", "Flavouring substance", "Garlic",
+        "Fennel", "Acidity regulator (E330)", "Wheat flour", "wh Permitted food colour (E160c)",
+        "Flavour enhancers (E627, E631-from plant)", "Salt",
+    ]
+
+
 def test_ingredients_end_and_incomplete():
     report = analysis.analyse("INGREDIENTS: Oats (60%, whole), contains 2% or less of "
                               "salt. Contains: oats.", [])
@@ -285,8 +300,8 @@ def test_ingredients_end_and_incomplete():
 
 
 def test_clear_reading_overrides_blur_check():
-    assert not analysis.analyse(LABEL, [], confidence=90, blurry=True).problems
-    assert analysis.analyse(LABEL, [], confidence=70, blurry=True).problems
+    assert not analysis.analyse(LABEL, [], confidence=98, blurry=True).problems
+    assert analysis.analyse(LABEL, [], confidence=93, blurry=True).problems
 
 
 def test_never_says_safe():
@@ -362,15 +377,30 @@ def test_browser_speech_cannot_break_out_of_the_script():
 
 
 # --------------------------------------------------------------------- OCR
-def test_missing_tesseract(monkeypatch):
-    monkeypatch.setattr(ocr, "find_tesseract", lambda: None)
-    with pytest.raises(ocr.OcrError, match="not installed"):
-        ocr.extract_text(np.full((200, 200), 255, np.uint8))
+def box(x, y, words, width=200, height=30):
+    corners = [(x, y), (x + width, y), (x + width, y + height), (x, y + height)]
+    return np.array(corners, float), words, 0.99
 
 
-@pytest.mark.skipif(not ocr.find_tesseract(), reason="Tesseract is not installed")
+def test_pieces_are_arranged_into_lines():
+    pieces = [box(600, 102, "25.4 g"), box(10, 200, "Total Fat"), box(10, 100, "Sugars"),
+              box(5, 40, "ingredients", width=30, height=200)]  # sideways word
+    assert ocr.arrange(pieces) == "Sugars 25.4 g\nTotal Fat"
+
+
+def test_reader_unavailable(monkeypatch):
+    def broken(image):
+        raise RuntimeError("no model")
+
+    monkeypatch.setattr(ocr, "_engine", broken)
+    with pytest.raises(ocr.OcrError, match="could not start"):
+        ocr.read(np.full((200, 200, 3), 255, np.uint8))
+
+
 def test_reads_sample_label():
     image = np.array(make_label())[:, :, ::-1].copy()
-    result = ocr.extract_text(image_processing.enhance(image))
-    report = analysis.analyse(result.text, ALL, result.confidence)
-    assert report.ingredients and report.nutrients["Sugar"].value == "28.4 g"
+    for turn in (0, 90, 180, 270):
+        text, score, _ = reading.read_label(image_processing.rotate_quarter(image, turn))
+        report = analysis.analyse(text, ALL, score)
+        assert report.ingredients[0] == "Wheat flour", turn
+        assert report.nutrients["Sugar"].value == "28.4 g", turn

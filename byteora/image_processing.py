@@ -104,22 +104,6 @@ def flatten_light(image):
     return cv2.divide(gray, paper, scale=255)
 
 
-def table_image(image):
-    """Straighten the page and erase table borders, which confuse text reading."""
-    page = flatten_light(image)
-    angle = estimate_skew(page)
-    if abs(angle) >= 0.5:
-        page = _rotate(page, angle)
-    ink = cv2.threshold(page, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]
-    length = max(60, page.shape[1] // 20)  # much longer than any letter stroke
-    mask = np.zeros_like(ink)
-    for shape in ((length, 1), (1, length)):  # horizontal, then vertical lines
-        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, shape)
-        mask |= cv2.morphologyEx(ink, cv2.MORPH_OPEN, kernel)
-    page[cv2.dilate(mask, np.ones((3, 3), np.uint8)) > 0] = 255
-    return page
-
-
 def enhance(image):
     """Grayscale -> resize -> straighten -> denoise -> contrast -> sharpen."""
     gray = resize_for_ocr(to_gray(image))

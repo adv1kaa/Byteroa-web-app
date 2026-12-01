@@ -10,10 +10,12 @@ salt, fat and the expiry date, and explains them in simple English.
 
 ```
 app.py                     interface (Streamlit)
-byteora/ui.py              styles and result cards
+byteora/receipt.py         the shopping-receipt design
+byteora/reading.py         reads a photo, trying again if needed
+byteora/ui.py              online Read aloud (and earlier design helpers)
 byteora/capture.py         get the photo from the camera, check images
 byteora/image_processing.py  OpenCV clean-up and blur check
-byteora/ocr.py             Tesseract text reading
+byteora/ocr.py             RapidOCR text reading
 byteora/analysis.py        ingredients, nutrients, expiry, allergen matching
 byteora/allergens.py       allergen names and alternative names (edit freely)
 byteora/health.py          general "Is it healthy?" check
@@ -31,56 +33,25 @@ Run the commands in PowerShell, inside the project folder.
 
 ### 1. Python
 
-Install Python from <https://www.python.org/downloads/windows/> if `py --version`
-does not work. This project was tested with Python 3.15.
+Use **Python 3.12** (the text reader does not yet install on 3.15):
 
-If `python` on your laptop points to MSYS2 (`C:\msys64\...`), it has no `pip`.
-Use `py` to create the environment, as below.
+```powershell
+winget install --id Python.Python.3.12 --exact
+```
 
 ### 2. Python packages
 
 ```powershell
-py -V:3.15 -m venv .venv
+py -3.12 -m venv .venv
 ```
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Skip the first command if the `.venv` folder already exists. You do not need to
-"activate" the environment, so PowerShell script settings do not matter.
-
-### 3. Tesseract
-
-**If the project has a `tesseract` folder containing `tesseract.exe`, skip this
-step.** The app uses that copy automatically (64-bit Windows). It is included in
-`Byteora.zip` but not in git. Tesseract is open source; see `tesseract/LICENSE`.
-
-Without that folder, install it. Either run:
-
-```powershell
-winget install --id UB-Mannheim.TesseractOCR
-```
-
-or download the Windows installer from
-<https://github.com/UB-Mannheim/tesseract/wiki> and run it.
-
-- Keep the default folder, `C:\Program Files\Tesseract-OCR`.
-- Keep **English** and **Orientation and script detection** selected
-  (both are normally included).
-
-Check it:
-
-```powershell
-& "C:\Program Files\Tesseract-OCR\tesseract.exe" --list-langs
-```
-
-The list should contain `eng` and `osd`. If you installed it somewhere else,
-set the location before starting the app:
-
-```powershell
-$env:TESSERACT_CMD = "D:\path\to\tesseract.exe"
-```
+Skip the first command if the `.venv` folder already exists. The text reader,
+RapidOCR, and its models are installed with these packages. No other program is
+needed, and reading works offline.
 
 ## Run
 
@@ -105,8 +76,8 @@ curl.exe --max-time 10 -o camera_test.jpg http://192.168.4.1/photo
 
 ## Put it online (Streamlit Community Cloud)
 
-Visitors only need a web browser. The server installs Tesseract for them from
-`packages.txt`.
+Visitors only need a web browser. The text reader is installed on the server from
+`requirements.txt`.
 
 1. Upload this folder's contents to a GitHub repository, with `app.py` at the top.
 2. Sign in at <https://share.streamlit.io> with GitHub and choose **Create app**.
@@ -137,7 +108,7 @@ First make the test pictures:
 .\.venv\Scripts\python.exe tools\make_sample_label.py
 ```
 
-Automatic tests (the one real-OCR test is skipped until Tesseract is installed):
+Automatic tests (they include real text reading):
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest
@@ -170,7 +141,7 @@ repeat with the real ESP32-CAM.
 ### Stage 2: reading the text
 
 Upload `samples\label.jpg`, `label_tilted.jpg` and `label_sideways.jpg`. The
-text box (**Correct text** tab) should closely match the label. Then try real packets: flat, bright,
+text box (**Text** tab) should closely match the label. Then try real packets: flat, bright,
 no glare, label filling most of the picture. Compare every line with the pack.
 
 ### Stage 3: analysis
@@ -192,7 +163,7 @@ change. Press **Read aloud** with the laptop sound on.
 | 5 | Upload `samples\not_an_image.jpg` | "Invalid image" |
 | 6 | Upload `samples\label_blurry.jpg` | Blurry photo warning, asks to rescan |
 | 7 | Upload `samples\blank.jpg` | "No text found" |
-| 8 | Rename `tesseract.exe` temporarily | "Tesseract is not installed" |
+| 8 | Check the packages are installed | The app reads the sample label |
 | 9 | Upload `label_sideways.jpg` | Turned upright (or use Rotate photo) |
 | 10 | Choose Milk with the sample label | "whey" highlighted |
 | 11 | Delete the ingredients from the text, Re-analyse | Asks you to rescan |
